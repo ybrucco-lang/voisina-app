@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Voizina — Côte d'Azur</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏖️</text></svg>"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:system-ui,-apple-system,sans-serif;background:#f0fdf4;}
+input,select,textarea,button{font-family:inherit;}
+::-webkit-scrollbar{width:5px;}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect}=React;
+const G="#059669",DK="#064e3b",LT="#f0fdf4",BD="#e5e7eb";
+const LS_KEY="voizina_shared_state";
+
+const VILLES_C=[
+  {nom:"Nice",lat:43.7102,lng:7.2620},{nom:"Antibes",lat:43.5808,lng:7.1239},
+  {nom:"Cannes",lat:43.5528,lng:7.0174},{nom:"Menton",lat:43.7769,lng:7.5041},
+  {nom:"Monaco",lat:43.7384,lng:7.4246},{nom:"Vence",lat:43.7228,lng:7.1134},
+  {nom:"Grasse",lat:43.6583,lng:6.9228},{nom:"Juan-les-Pins",lat:43.5692,lng:7.1147},
+  {nom:"Cagnes-sur-Mer",lat:43.6640,lng:7.1484},{nom:"Roquebrune",lat:43.7640,lng:7.4722},
+];
+const VILLES=VILLES_C.map(v=>v.nom);
+
+const CATS=[
+  {id:"bricolage",l:"Bricolage",ic:"🔧"},{id:"jardinage",l:"Jardinage",ic:"🌿"},
+  {id:"menage",l:"Ménage",ic:"🧹"},{id:"demenagement",l:"Déménagement",ic:"📦"},
+  {id:"enfants",l:"Garde enfants",ic:"👶"},{id:"animaux",l:"Animaux",ic:"🐾"},
+  {id:"cours",l:"Cours",ic:"📚"},{id:"informatique",l:"Informatique",ic:"💻"},
+  {id:"courses",l:"Courses",ic:"🛒"},{id:"transport",l:"Transport",ic:"🚗"},
+  {id:"travaux",l:"Travaux",ic:"🔨"},{id:"autre",l:"Autre",ic:"✨"},
+];
+
+const URG_C={"Aujourd'hui":"#ef4444","Cette semaine":"#f97316","Ce week-end":"#3b82f6","Sans urgence":"#6b7280"};
+
+function haversine(la1,lo1,la2,lo2){
+  const R=6371,d2r=Math.PI/180;
+  const dLa=(la2-la1)*d2r,dLo=(lo2-lo1)*d2r;
+  const a=Math.sin(dLa/2)**2+Math.cos(la1*d2r)*Math.cos(la2*d2r)*Math.sin(dLo/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function calcDem(dist,duree,aide,nb){
+  if(dist>100)return null;
+  let p=50+(dist*1.2)+(duree*25);
+  if(aide)p+=duree*20*nb;
+  return Math.round(p);
+}
+
+function loadShared(){
+  try{const d=localStorage.getItem(LS_KEY);return d?JSON.parse(d):null;}catch(e){return null;}
+}
+function saveShared(state){
+  try{localStorage.setItem(LS_KEY,JSON.stringify({...state,ts:Date.now()}));}catch(e){}
+}
+
+const sb=(c,f)=>({background:c==="g"?G:c==="o"?"transparent":c,color:c==="o"?G:"#fff",border:c==="o"?`1.5px solid ${G}`:"none",borderRadius:9,padding:"8px 16px",fontWeight:700,cursor:"pointer",fontSize:13,width:f?"100%":"auto"});
+const si=(x)=>({width:"100%",padding:"9px 12px",borderRadius:9,border:`1.5px solid ${BD}`,fontSize:13,background:"#fff",boxSizing:"border-box",outline:"none",...(x||{})});
+const sc=(x)=>({background:"#fff",borderRadius:14,padding:"1rem 1.2rem",border:`1px solid ${BD}`,boxShadow:"0 1px 3px rgba(0,0,0,.06)",marginBottom:10,...(x||{})});
+const av=(sz)=>({width:sz||34,height:sz||34,borderRadius:"50%",background:"#d1fae5",color:G,display:"flex",alignItems:"center",justifyContent:"center",fontSize:(sz||34)*.32,fontWeight:700,flexShrink:0});
+const bdg=(c,bg)=>({background:bg||c+"22",color:c,fontSize:10,padding:"2px 8px",borderRadius:20,fontWeight:700,display:"inline-block"});
+const chp=(a)=>({background:a?G:"#fff",color:a?"#fff":"#374151",border:a?"none":`1px solid ${BD}`,borderRadius:20,padding:"4px 11px",fontSize:11,cursor:"pointer",fontWeight:a?700:400,whiteSpace:"nowrap"});
+const L=t=>React.createElement("label",{style:{fontSize:11,fontWeight:700,color:"#374151",display:"block",marginBottom:3}},t);
+
+// ══════════════════════ COMPOSANTS EXTERNES (stables) ══════════════════════
+
+function Toast({t}){
+  if(!t)return null;
+  return React.createElement("div",{style:{position:"fixed",top:68,right:16,background:t.c||G,color:"#fff",padding:"10px 18px",borderRadius:10,zIndex:9999,fontSize:13,fontWeight:600,boxShadow:"0 4px 16px rgba(0,0,0,.2)",maxWidth:300}},t.msg);
+}
+
+const OV=({children,onClose})=>React.createElement("div",{style:{position:"fixed",inset:0,background:"rgba(0,0,0,.45)",zIndex:500,display:"flex",alignItems:"center",justifyContent:"center",padding:"1rem"},onClick:onClose},
+  React.createElement("div",{style:{background:"#fff",borderRadius:18,padding:"1.6rem",maxWidth:560,width:"100%",maxHeight:"90vh",overflowY:"auto"},onClick:e=>e.stopPropagation()},children)
+);
+
+function DemCalc({onResult}){
+  const[dep,setDep]=useState("");
+  const[arr,setArr]=useState("");
+  const[duree,setDuree]=useState(3);
+  const[aide,setAide]=useState(false);
+  const[nb,setNb]=useState(1);
+  const[vol,setVol]=useState("Studio (10m³)");
+  const[res,setRes]=useState(null);
+  const[err,setErr]=useState("");
+  function calc(){
+    setErr("");
+    if(!dep||!arr){setErr("Choisissez départ et arrivée");return;}
+    if(dep===arr){setErr("Départ et arrivée identiques");return;}
+    const vD=VILLES_C.find(v=>v.nom===dep),vA=VILLES_C.find(v=>v.nom===arr);
+    if(!vD||!vA)return;
+    const dist=Math.round(haversine(vD.lat,vD.lng,vA.lat,vA.lng));
+    if(dist>100){setErr("Distance trop grande : "+dist+"km (max 100km)");return;}
+    const prix=calcDem(dist,duree,aide,nb);
+    const r={dist,duree,aide,nb,prix,vol,dep,arr};
+    setRes(r);if(onResult)onResult(r);
+  }
+  return React.createElement("div",{style:{background:LT,borderRadius:14,padding:"1.2rem",border:"1px solid #bbf7d0"}},
+    React.createElement("div",{style:{fontSize:14,fontWeight:700,color:DK,marginBottom:12}},"🚛 Calculateur de prix déménagement"),
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+      React.createElement("div",null,L("📍 Ville de départ"),
+        React.createElement("select",{style:si(),value:dep,onChange:e=>setDep(e.target.value)},
+          React.createElement("option",{value:""},"-- Choisir --"),
+          VILLES.map(v=>React.createElement("option",{key:v},v))
+        )
+      ),
+      React.createElement("div",null,L("🏁 Ville d'arrivée"),
+        React.createElement("select",{style:si(),value:arr,onChange:e=>setArr(e.target.value)},
+          React.createElement("option",{value:""},"-- Choisir --"),
+          VILLES.map(v=>React.createElement("option",{key:v},v))
+        )
+      )
+    ),
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+      React.createElement("div",null,L("⏱️ Durée estimée"),
+        React.createElement("select",{style:si(),value:duree,onChange:e=>setDuree(parseInt(e.target.value))},
+          [1,2,3,4,5,6,7,8].map(h=>React.createElement("option",{key:h,value:h},h+"h"))
+        )
+      ),
+      React.createElement("div",null,L("📦 Volume"),
+        React.createElement("select",{style:si(),value:vol,onChange:e=>setVol(e.target.value)},
+          ["Studio (10m³)","2 pièces (20m³)","3 pièces (30m³)","4 pièces (40m³)","5 pièces + (50m³+)"].map(v=>React.createElement("option",{key:v},v))
+        )
+      )
+    ),
+    React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center",marginBottom:12,flexWrap:"wrap"}},
+      React.createElement("div",{style:{display:"flex",gap:8,alignItems:"center"}},
+        React.createElement("input",{type:"checkbox",id:"aideDem",checked:aide,onChange:e=>setAide(e.target.checked),style:{width:"auto"}}),
+        React.createElement("label",{htmlFor:"aideDem",style:{fontSize:13,fontWeight:600,color:"#374151",cursor:"pointer"}},"Véhicule avec chauffeur + aide(s) au chargement")
+      ),
+      aide&&React.createElement("select",{style:{...si(),width:"auto"},value:nb,onChange:e=>setNb(parseInt(e.target.value))},
+        [1,2,3].map(n=>React.createElement("option",{key:n,value:n},n+" aidant"+(n>1?"s":"")))
+      )
+    ),
+    !aide&&React.createElement("div",{style:{fontSize:11,color:"#6b7280",marginBottom:10,fontStyle:"italic"}},"Sans aide = véhicule + chauffeur seul (vous chargez vous-même)."),
+    err&&React.createElement("div",{style:{background:"#fef2f2",border:"1px solid #fecaca",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#ef4444",marginBottom:10,fontWeight:600}},"⚠️ "+err),
+    React.createElement("button",{style:{...sb("g"),width:"100%",marginBottom:10},onClick:calc},"Calculer le prix →"),
+    res&&React.createElement("div",{style:{background:"#fff",borderRadius:12,padding:"1rem",border:`2px solid ${G}`}},
+      React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginBottom:10}},
+        [["📏 Distance",res.dist+"km"],["⏱️ Durée",res.duree+"h"],["👥 Aide",res.aide?res.nb+" aidant(s)":"Chauffeur seul"]].map(([l,v])=>
+          React.createElement("div",{key:l,style:{textAlign:"center",background:LT,borderRadius:8,padding:"8px"}},
+            React.createElement("div",{style:{fontSize:10,color:"#6b7280"}},l),
+            React.createElement("div",{style:{fontSize:14,fontWeight:800,color:DK}},v)
+          )
+        )
+      ),
+      React.createElement("div",{style:{textAlign:"center",background:"#ecfdf5",borderRadius:8,padding:"10px",border:"1px solid #a7f3d0"}},
+        React.createElement("div",{style:{fontSize:10,color:"#6b7280"}},"Prix estimé"),
+        React.createElement("div",{style:{fontSize:22,fontWeight:800,color:G}},res.prix+"€")
+      ),
+      React.createElement("div",{style:{fontSize:11,color:"#6b7280",marginTop:8,textAlign:"center"}},"Base 50€ + 1.2€/km + 25€/h"+(res.aide?" + 20€/aidant/h":"")+" · Max 100km")
+    )
+  );
+}
+
+function KycUpload({user,onSubmit}){
+  const[docs,setDocs]=useState({});
+  const needed=user.role==="pro"
+    ?["CNI ou Passeport","Permis de conduire","Carte grise du véhicule","Assurance véhicule","Contrôle technique","Justificatif domicile"]
+    :["CNI ou Passeport"];
+  const handleFile=(doc,e)=>{
+    const f=e.target.files[0];
+    if(f)setDocs({...docs,[doc]:f.name});
+  };
+  if(user.id_statut==="en attente")
+    return React.createElement("div",{style:{background:"#fef3c7",border:"1px solid #fde68a",borderRadius:12,padding:"1rem",textAlign:"center"}},
+      React.createElement("div",{style:{fontSize:28,marginBottom:6}},"⏳"),
+      React.createElement("div",{style:{fontWeight:700,color:"#92400e"}},"Documents en cours de vérification"),
+      React.createElement("div",{style:{fontSize:12,color:"#92400e",marginTop:4}},"Notre équipe vérifie vos documents (généralement sous 24h).")
+    );
+  if(user.id_statut==="approuvé")
+    return React.createElement("div",{style:{background:"#ecfdf5",border:"1px solid #a7f3d0",borderRadius:12,padding:"1rem",textAlign:"center"}},
+      React.createElement("div",{style:{fontSize:28,marginBottom:6}},"✅"),
+      React.createElement("div",{style:{fontWeight:700,color:DK}},"Identité vérifiée"),
+      React.createElement("div",{style:{fontSize:12,color:"#6b7280",marginTop:4}},"Votre compte est certifié sur Voizina.")
+    );
+  return React.createElement("div",{style:{background:"#f9fafb",borderRadius:12,padding:"1rem",border:`1px solid ${BD}`}},
+    React.createElement("div",{style:{fontSize:13,fontWeight:700,color:DK,marginBottom:4}},"📄 Vérification d'identité (KYC)"),
+    user.id_statut==="refusé"&&React.createElement("div",{style:{background:"#fef2f2",border:"1px solid #fecaca",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#ef4444",marginBottom:8,fontWeight:600}},"❌ Documents refusés. Merci de soumettre de nouveaux documents."),
+    React.createElement("div",{style:{fontSize:12,color:"#6b7280",marginBottom:10}},"Veuillez transmettre les documents suivants pour faire vérifier votre compte :"),
+    needed.map(doc=>React.createElement("div",{key:doc,style:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 12px",background:"#fff",borderRadius:9,border:`1px solid ${docs[doc]?"#bbf7d0":BD}`,marginBottom:8,gap:8}},
+      React.createElement("div",{style:{flex:1,minWidth:0}},
+        React.createElement("div",{style:{fontSize:13,fontWeight:600,color:"#374151"}},doc),
+        React.createElement("div",{style:{fontSize:11,color:"#9ca3af",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},docs[doc]?("✓ "+docs[doc]):"JPG, PNG ou PDF (max 5Mo)")
+      ),
+      React.createElement("label",{style:{...sb(docs[doc]?"o":"g"),padding:"5px 12px",fontSize:11,cursor:"pointer"}},
+        docs[doc]?"Remplacer":"📎 Ajouter",
+        React.createElement("input",{type:"file",accept:"image/*,.pdf",style:{display:"none"},onChange:e=>handleFile(doc,e)})
+      )
+    )),
+    React.createElement("button",{style:{...sb("g"),width:"100%",marginTop:6,opacity:Object.keys(docs).length>0?1:.5},disabled:Object.keys(docs).length===0,onClick:()=>onSubmit(docs)},
+      Object.keys(docs).length===needed.length?"Soumettre pour vérification →":(Object.keys(docs).length>0?`Soumettre (${Object.keys(docs).length}/${needed.length} documents) →`:"Ajoutez au moins un document")
+    )
+  );
+}
+
+function DC({d,userLoc,onView,onContact,onReserve}){
+  const cat=CATS.find(c=>c.id===d.cat);
+  const dist=(userLoc&&d.ville)?(()=>{const vc=VILLES_C.find(v=>v.nom===d.ville);return vc?Math.round(haversine(userLoc.lat,userLoc.lng,vc.lat,vc.lng)):null;})():null;
+  return React.createElement("div",{style:sc()},
+    React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:6}},
+      React.createElement("div",{style:{flex:1}},
+        React.createElement("div",{style:{fontSize:11,color:G,fontWeight:600,marginBottom:3}},(cat?.ic||"✨")+" "+(cat?.l||"Autre")),
+        React.createElement("div",{style:{fontSize:15,fontWeight:700,cursor:"pointer",color:"#111"},onClick:()=>onView(d)},d.titre),
+        React.createElement("div",{style:{fontSize:11,color:"#6b7280",display:"flex",gap:8,flexWrap:"wrap"}},
+          React.createElement("span",null,"📍 "+d.ville),
+          dist!==null&&React.createElement("span",{style:{color:dist<20?"#10b981":dist<50?"#f59e0b":"#6b7280",fontWeight:600}},"🗺️ "+dist+"km de vous"),
+          React.createElement("span",null,d.date),
+          d.statut==="en cours"&&React.createElement("span",{style:bdg("#f59e0b")},"⏳ Réservée")
+        ),
+        d.cat==="demenagement"&&d.dem&&React.createElement("div",{style:{fontSize:11,color:"#6b7280",marginTop:3}},
+          d.dem.dep+" → "+d.dem.arr+" · "+d.dem.dist+"km · "+d.dem.duree+"h · "+d.dem.vol+(d.dem.aide?" · "+d.dem.nb+" aidant(s)":" · chauffeur seul")
+        )
+      ),
+      React.createElement("div",{style:{textAlign:"right",marginLeft:10,flexShrink:0}},
+        React.createElement("div",{style:{fontSize:20,fontWeight:800,color:G}},d.prix>0?d.prix+"€":"Sur devis"),
+        React.createElement("span",{style:bdg(URG_C[d.urg]||"#6b7280")},d.urg)
+      )
+    ),
+    React.createElement("div",{style:{fontSize:12,color:"#6b7280",marginBottom:8}},d.desc),
+    React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:6}},
+      React.createElement("div",{style:{display:"flex",alignItems:"center",gap:7}},
+        React.createElement("div",{style:av(26)},d.av||"?"),
+        React.createElement("div",{style:{fontSize:11}},d.auteur)
+      ),
+      React.createElement("div",{style:{display:"flex",gap:4,flexWrap:"wrap"}},
+        React.createElement("button",{style:{...sb("g"),padding:"5px 10px",fontSize:11},onClick:()=>onView(d)},"Voir"),
+        React.createElement("button",{style:{...sb("o"),padding:"5px 10px",fontSize:11},onClick:()=>onContact(d.auteur,d.av)},"Message"),
+        d.statut==="active"&&React.createElement("button",{style:{...sb("g"),padding:"5px 10px",fontSize:11,background:"#7c3aed"},onClick:()=>onReserve(d)},"📅 Réserver")
+      )
+    )
+  );
+}
+
+function PC({p,onContact}){
+  return React.createElement("div",{style:{...sc(),display:"flex",gap:12}},
+    React.createElement("div",{style:{position:"relative"}},
+      React.createElement("div",{style:av(46)},p.av),
+      p.verifie&&p.id_statut==="approuvé"&&React.createElement("div",{style:{position:"absolute",bottom:-2,right:-2,background:G,color:"#fff",borderRadius:"50%",width:16,height:16,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:700}},"✓")
+    ),
+    React.createElement("div",{style:{flex:1}},
+      React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:2}},
+        React.createElement("div",null,
+          React.createElement("div",{style:{fontSize:14,fontWeight:700}},
+            p.nom,
+            p.role==="pro"&&React.createElement("span",{style:{background:"#ede9fe",color:"#7c3aed",fontSize:10,padding:"2px 6px",borderRadius:20,fontWeight:700,marginLeft:4}},"PRO")
+          ),
+          React.createElement("div",{style:{fontSize:11,color:"#6b7280"}},"📍 "+(p.ville||"—"))
+        ),
+        React.createElement("div",{style:{textAlign:"right"}},
+          React.createElement("div",{style:{color:"#f59e0b",fontSize:12,fontWeight:700}},"★ "+(p.note||5))
+        )
+      ),
+      p.bio&&React.createElement("div",{style:{fontSize:12,color:"#6b7280",marginBottom:6}},p.bio),
+      React.createElement("div",{style:{display:"flex",gap:5}},
+        React.createElement("button",{style:{...sb("g"),padding:"5px 10px",fontSize:11},onClick:()=>onContact(p.nom,p.av)},"💬 Contacter")
+      )
+    )
+  );
+}
+
+function ServiceCard({s,onContact}){
+  return React.createElement("div",{style:sc()},
+    React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:6}},
+      React.createElement("div",{style:{flex:1}},
+        React.createElement("div",{style:{fontSize:11,color:"#7c3aed",fontWeight:600,marginBottom:3}},(CATS.find(c=>c.id===s.cat)?.ic||"✨")+" "+(CATS.find(c=>c.id===s.cat)?.l||"Autre")),
+        React.createElement("div",{style:{fontSize:15,fontWeight:700,color:"#111"}},s.titre),
+        React.createElement("div",{style:{fontSize:11,color:"#6b7280"}},"📍 "+s.ville+" · "+s.date)
+      ),
+      s.tarif>0&&React.createElement("div",{style:{fontSize:18,fontWeight:800,color:"#7c3aed"}},s.tarif+"€/h")
+    ),
+    React.createElement("div",{style:{fontSize:12,color:"#6b7280",marginBottom:8}},s.desc),
+    React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between"}},
+      React.createElement("div",{style:{display:"flex",alignItems:"center",gap:7}},
+        React.createElement("div",{style:av(26)},s.av||"?"),
+        React.createElement("div",{style:{fontSize:11}},s.auteur)
+      ),
+      React.createElement("button",{style:{...sb("g"),padding:"5px 10px",fontSize:11},onClick:()=>onContact(s.auteur,s.av)},"💬 Contacter")
+    )
+  );
+}
+
+// ══════════════════════ APP PRINCIPALE ══════════════════════
+function App(){
+  const[shared,setShared]=useState(()=>loadShared()||{members:[],demandes:[],services:[],transactions:[],signalements:[],tickets:[],conversations:[],params:{commission:18,zone:"Côte d'Azur",villes:"Nice, Antibes, Cannes, Menton, Monaco, Vence, Grasse"}});
+  const[pg,setPg]=useState("accueil");
+  const[user,setUser]=useState(null);
+  const[catF,setCatF]=useState(null);
+  const[searchQ,setSearchQ]=useState("");
+  const[selD,setSelD]=useState(null);
+  const[modal,setModal]=useState(null);
+  const[toast,setToast]=useState(null);
+  const[authRole,setAuthRole]=useState("particulier");
+  const[authMode,setAuthMode]=useState("login");
+  const[log,setLog]=useState({e:"",p:""});
+  const[reg,setReg]=useState({nom:"",email:"",password:"",ville:"Nice"});
+  const[nd,setNd]=useState({titre:"",cat:"",ville:"Nice",prix:"",urg:"Cette semaine",desc:""});
+  const[ns,setNs]=useState({titre:"",cat:"",ville:"Nice",tarif:"",desc:""});
+  const[demCalc,setDemCalc]=useState(null);
+  const[userLoc,setUserLoc]=useState(null);
+  const[locLoading,setLocLoading]=useState(false);
+  const[activeC,setActiveC]=useState(null);
+  const[msgInp,setMsgInp]=useState("");
+  const[notifOpen,setNotifOpen]=useState(false);
+
+  const showT=(msg,c)=>{setToast({msg,c:c||G});setTimeout(()=>setToast(null),3500);};
+
+  const members=shared.members||[];
+  const demandes=shared.demandes||[];
+  const services=shared.services||[];
+  const conversations=shared.conversations||[];
+  const notifications=shared.notifications||[];
+  const myNotifs=user?notifications.filter(n=>n.to===user.nom).sort((a,b)=>b.id-a.id):[];
+  const unreadNotifs=myNotifs.filter(n=>!n.lu).length;
+  const addNotif=(to,text,c)=>{
+    const n={id:Date.now()+Math.random(),to,text,date:new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),lu:false,c:c||G};
+    return [...(shared.notifications||[]),n];
+  };
+  const params=shared.params||{commission:18};
+
+  useEffect(()=>{
+    const handler=e=>{
+      if(e.key===LS_KEY&&e.newValue){
+        try{setShared(JSON.parse(e.newValue));}catch(err){}
+      }
+    };
+    window.addEventListener("storage",handler);
+    return()=>window.removeEventListener("storage",handler);
+  },[]);
+
+  const updateShared=newPartial=>{
+    const latest=loadShared()||shared;
+    const merged={...latest,...newPartial};
+    setShared(merged);
+    saveShared(merged);
+  };
+
+  const go=p=>{setPg(p);window.scrollTo&&window.scrollTo(0,0);};
+  const needAuth=(cb,role)=>{if(!user){setAuthRole(role||"particulier");setAuthMode("login");setModal("auth");return;}cb();};
+
+  const activeMembers=members.filter(m=>m.statut!=="suspendu");
+  const myConvos=user?conversations.filter(c=>c.participants.includes(user.nom)):[];
+  const unreadTotal=user?myConvos.reduce((s,c)=>s+(c.msgs.filter(m=>m.from!==user.nom&&!m.lu).length>0?1:0),0):0;
+  const otherName=c=>c.participants.find(p=>p!==user.nom);
+  const otherAv=c=>c.participants[0]===user.nom?c.av2:c.av1;
+
+  const filtered=demandes.filter(d=>{
+    if(d.statut==="suspendue")return false;
+    if(catF&&d.cat!==catF)return false;
+    if(searchQ&&!d.titre.toLowerCase().includes(searchQ.toLowerCase())&&!(d.ville||"").toLowerCase().includes(searchQ.toLowerCase()))return false;
+    return true;
+  }).sort((a,b)=>b.id-a.id);
+
+  const filteredServices=services.filter(s=>s.statut!=="suspendu"&&(!catF||s.cat===catF)).sort((a,b)=>b.id-a.id);
+
+  const getLocation=()=>{
+    if(!navigator.geolocation){showT("Géolocalisation non supportée","#ef4444");return;}
+    setLocLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      pos=>{setUserLoc({lat:pos.coords.latitude,lng:pos.coords.longitude});setLocLoading(false);showT("📍 Position détectée ! Tri par distance activé.");},
+      ()=>{setUserLoc({lat:43.7102,lng:7.2620});setLocLoading(false);showT("📍 Position simulée : Nice (démo)");}
+    );
+  };
+
+  const doLogin=()=>{
+    if(!log.e||!log.p){showT("Remplissez tous les champs","#ef4444");return;}
+    const existing=members.find(m=>m.email===log.e);
+    if(existing&&existing.statut==="suspendu"){showT("🚫 Ce compte est suspendu. Contactez le support.","#ef4444");return;}
+    const av2=log.e.slice(0,2).toUpperCase();
+    const u=existing||{id:Date.now(),nom:log.e.split("@")[0],email:log.e,av:av2,ville:"Nice",role:authRole,note:5,nb_s:0,verifie:false,id_statut:"non soumis",inscrit:"Juin 2026",statut:"actif"};
+    setUser(u);setModal(null);showT("✅ Connecté !");
+  };
+
+  const doReg=()=>{
+    if(!reg.nom||!reg.email||!reg.password){showT("Champs requis","#ef4444");return;}
+    if(reg.password.length<8){showT("Mot de passe : minimum 8 caractères","#ef4444");return;}
+    const av2=reg.nom.split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
+    const u={id:Date.now(),nom:reg.nom,email:reg.email,av:av2,ville:reg.ville,role:authRole,statut:"actif",note:5,nb_avis:0,nb_s:0,verifie:false,id_statut:"non soumis",signalements:0,inscrit:"Juin 2026",bio:""};
+    setUser(u);
+    updateShared({members:[...members,u]});
+    setModal(null);showT("🎉 Bienvenue ! Votre compte a été créé.");
+  };
+
+  const publishD=()=>{
+    if(!user){showT("Connectez-vous d'abord","#ef4444");return;}
+    if(!nd.titre||!nd.cat||!nd.desc){showT("Titre, catégorie et description requis","#ef4444");return;}
+    if(nd.cat==="demenagement"&&!demCalc){showT("Calculez d'abord le prix du déménagement","#ef4444");return;}
+    const extra=nd.cat==="demenagement"&&demCalc?{dem:{dep:demCalc.dep,arr:demCalc.arr,dist:demCalc.dist,duree:demCalc.duree,aide:demCalc.aide,nb:demCalc.nb,vol:demCalc.vol}}:{};
+    const d={id:Date.now(),cat:nd.cat,titre:nd.titre,ville:nd.ville,prix:parseFloat(nd.prix)||0,urg:nd.urg,auteur:user.nom,av:user.av,statut:"active",date:new Date().toISOString().slice(0,10),nb_rep:0,signale:false,desc:nd.desc,...extra};
+    updateShared({demandes:[d,...demandes]});
+    setNd({titre:"",cat:"",ville:"Nice",prix:"",urg:"Cette semaine",desc:""});setDemCalc(null);
+    setModal(null);showT("✅ Votre demande a été publiée !");go("demandes");
+  };
+
+  const publishS=()=>{
+    if(!user){showT("Connectez-vous d'abord","#ef4444");return;}
+    if(!ns.titre||!ns.cat||!ns.desc){showT("Titre, catégorie et description requis","#ef4444");return;}
+    const s={id:Date.now(),cat:ns.cat,titre:ns.titre,ville:ns.ville,tarif:parseFloat(ns.tarif)||0,auteur:user.nom,av:user.av,statut:"active",date:new Date().toISOString().slice(0,10),desc:ns.desc};
+    updateShared({services:[s,...services]});
+    setNs({titre:"",cat:"",ville:"Nice",tarif:"",desc:""});
+    setModal(null);showT("✅ Votre service a été publié !");go("prestataires");
+  };
+
+  const contacter=(nom,av2)=>{
+    if(!user){setAuthRole("particulier");setAuthMode("login");setModal("auth");return;}
+    if(nom===user.nom){showT("C'est votre propre annonce 😊","#f97316");return;}
+    let conv=conversations.find(c=>c.participants.includes(user.nom)&&c.participants.includes(nom));
+    let convs=conversations;
+    if(!conv){
+      conv={id:Date.now(),participants:[user.nom,nom],av1:user.av,av2:av2,msgs:[]};
+      convs=[...conversations,conv];
+      updateShared({conversations:convs});
+    }
+    setActiveC(conv.id);
+    go("messagerie");
+  };
+
+  const reserver=d=>{
+    if(!user){
+      setAuthRole("pro");setAuthMode("register");setModal("auth");
+      showT("📝 Créez un compte prestataire pour réserver ce service.","#7c3aed");
+      return;
+    }
+    if(d.auteur===user.nom){showT("C'est votre propre annonce 😊","#f97316");return;}
+    let conv=conversations.find(c=>c.participants.includes(user.nom)&&c.participants.includes(d.auteur));
+    let convs=conversations;
+    const msgTxt="📅 Réservation : "+user.nom+" souhaite réserver le service « "+d.titre+" »"+(d.prix>0?(" pour "+d.prix+"€"):"")+".";
+    const newMsg={from:user.nom,txt:msgTxt,time:new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),lu:false};
+    if(!conv){
+      conv={id:Date.now(),participants:[user.nom,d.auteur],av1:user.av,av2:d.av,msgs:[newMsg]};
+      convs=[...conversations,conv];
+    }else{
+      convs=conversations.map(c=>c.id===conv.id?{...c,msgs:[...c.msgs,newMsg]}:c);
+    }
+    const newDemandes=demandes.map(x=>x.id===d.id?{...x,statut:"en cours",presta:user.nom}:x);
+    const notifs=addNotif(d.auteur,"📅 "+user.nom+" souhaite réserver votre annonce « "+d.titre+" »","#7c3aed");
+    updateShared({conversations:convs,demandes:newDemandes,notifications:notifs});
+    setActiveC(conv.id);
+    showT("📅 Demande de réservation envoyée à "+d.auteur+" !");
+    go("messagerie");
+  };
+
+  const sendMsg=()=>{
+    if(!msgInp.trim()||!activeC)return;
+    const conv=conversations.find(c=>c.id===activeC);
+    const dest=conv?otherName(conv):null;
+    const newConvs=conversations.map(c=>c.id===activeC?{...c,msgs:[...c.msgs,{from:user.nom,txt:msgInp,time:new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),lu:false}]}:c);
+    const notifs=dest?addNotif(dest,"💬 Nouveau message de "+user.nom+" : "+msgInp.slice(0,40)+(msgInp.length>40?"…":""),G):shared.notifications||[];
+    updateShared({conversations:newConvs,notifications:notifs});
+    setMsgInp("");
+  };
+
+  const openConv=cid=>{
+    setActiveC(cid);
+    const newConvs=conversations.map(c=>c.id===cid?{...c,msgs:c.msgs.map(m=>m.from!==user.nom?{...m,lu:true}:m)}:c);
+    updateShared({conversations:newConvs});
+  };
+
+  const viewDetail=d=>{setSelD(d);go("detail");};
+
+  // ── HEADER ──
+  const HDR=React.createElement("div",{style:{background:`linear-gradient(135deg,${DK},#047857)`,color:"#fff",padding:"0 1rem",height:56,display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100,boxShadow:"0 2px 10px rgba(0,0,0,.2)",flexWrap:"wrap"}},
+    React.createElement("div",{onClick:()=>go("accueil"),style:{cursor:"pointer"}},
+      React.createElement("div",{style:{fontSize:20,fontWeight:800}},"🏖️ Voizina"),
+      React.createElement("div",{style:{fontSize:9,opacity:.75,marginTop:-3}},"Côte d'Azur")
+    ),
+    React.createElement("div",{style:{display:"flex",alignItems:"center",gap:4,background:"rgba(255,255,255,.12)",borderRadius:20,padding:"3px 10px",fontSize:11,fontWeight:700}},"🔒 Paiement 100% sécurisé"),
+    React.createElement("div",{style:{display:"flex",gap:2,alignItems:"center",flexWrap:"wrap"}},
+      [["accueil","🏠 Accueil"]].concat(user?[["messagerie","💬 Messagerie"+(unreadTotal>0?" ("+unreadTotal+")":"")],["profil","🪪 Mon profil"]]:[]).map(([id,lbl])=>
+        React.createElement("button",{key:id,style:{background:pg===id?"rgba(255,255,255,.2)":"transparent",border:"none",color:"#fff",padding:"7px 9px",borderRadius:7,cursor:"pointer",fontSize:12,fontWeight:pg===id?700:400},onClick:()=>go(id)},lbl)
+      )
+    ),
+    React.createElement("div",{style:{display:"flex",gap:6,alignItems:"center"}},
+      user&&user.role!=="pro"&&React.createElement("button",{style:sb("g"),onClick:()=>setModal("nd")},"+ Publier une annonce"),
+      user&&user.role==="pro"&&React.createElement("button",{style:{...sb("g"),background:"#7c3aed"},onClick:()=>setModal("ns")},"🔧 Publier mon service"),
+      user&&React.createElement("div",{style:{position:"relative"}},
+        React.createElement("button",{style:{background:"transparent",border:"none",color:"#fff",cursor:"pointer",fontSize:18,padding:"4px 8px",position:"relative"},onClick:()=>setNotifOpen(!notifOpen)},
+          "🔔",unreadNotifs>0&&React.createElement("span",{style:{position:"absolute",top:0,right:0,background:"#ef4444",color:"#fff",borderRadius:"50%",width:14,height:14,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:700}},unreadNotifs)
+        ),
+        notifOpen&&React.createElement("div",{style:{position:"absolute",right:0,top:42,background:"#fff",borderRadius:12,boxShadow:"0 4px 20px rgba(0,0,0,.15)",width:280,zIndex:200,border:`1px solid ${BD}`,maxHeight:340,overflowY:"auto"}},
+          React.createElement("div",{style:{padding:"10px 14px",borderBottom:`1px solid ${LT}`,display:"flex",justifyContent:"space-between",alignItems:"center"}},
+            React.createElement("span",{style:{fontWeight:700,color:DK,fontSize:13}},"Notifications"),
+            myNotifs.length>0&&React.createElement("button",{style:{...sb("o"),padding:"2px 8px",fontSize:11},onClick:()=>{updateShared({notifications:notifications.map(n=>n.to===user.nom?{...n,lu:true}:n)});}},"Tout lire")
+          ),
+          myNotifs.length===0
+            ?React.createElement("div",{style:{padding:"1.5rem",textAlign:"center",color:"#9ca3af",fontSize:12}},"Aucune notification")
+            :myNotifs.map(n=>React.createElement("div",{key:n.id,style:{padding:"10px 14px",background:n.lu?"#fff":LT,cursor:"pointer",borderBottom:"1px solid #f9fafb"},onClick:()=>updateShared({notifications:notifications.map(x=>x.id===n.id?{...x,lu:true}:x)})},
+              React.createElement("div",{style:{fontSize:12,fontWeight:n.lu?400:700,color:"#111"}},n.text),
+              React.createElement("div",{style:{fontSize:10,color:"#9ca3af",marginTop:2}},n.date)
+            ))
+        )
+      ),
+      user
+        ?React.createElement("div",{style:{display:"flex",gap:6,alignItems:"center"}},
+          React.createElement("div",{style:{...av(30)}},user.av),
+          React.createElement("div",{style:{fontSize:11}},user.nom,React.createElement("span",{style:{opacity:.7,marginLeft:4}},user.role==="pro"?"(Prestataire)":"(Client)")),
+          React.createElement("button",{style:{background:"rgba(255,255,255,.15)",border:"none",color:"#fff",borderRadius:7,padding:"5px 9px",cursor:"pointer",fontSize:11},onClick:()=>{setUser(null);go("accueil");showT("À bientôt !");}},"Déco.")
+        )
+        :React.createElement(React.Fragment,null,
+          React.createElement("button",{style:{...sb("g"),background:"rgba(255,255,255,.18)",border:"1px solid rgba(255,255,255,.35)"},onClick:()=>{setAuthRole("particulier");setAuthMode("login");setModal("auth");}},"👤 Se connecter (Client)"),
+          React.createElement("button",{style:{...sb("g"),background:"rgba(255,255,255,.18)",border:"1px solid rgba(255,255,255,.35)"},onClick:()=>{setAuthRole("pro");setAuthMode("login");setModal("auth");}},"🔧 Se connecter (Prestataire)")
+        )
+    )
+  );
+
+  // ── PAGE ACCUEIL ──
+  const PAGE_ACCUEIL=React.createElement(React.Fragment,null,
+    React.createElement("div",{style:{position:"relative",borderRadius:18,marginBottom:16,overflow:"hidden",minHeight:340,display:"flex",alignItems:"center",justifyContent:"center",backgroundImage:`linear-gradient(135deg,${DK}cc,#047857aa), url('https://images.unsplash.com/photo-1533104816931-20fa691ff6ca?auto=format&fit=crop&w=1600&q=80')`,backgroundSize:"cover",backgroundPosition:"center"}},
+      React.createElement("div",{style:{position:"relative",color:"#fff",padding:"2.5rem 1.5rem",textAlign:"center",width:"100%"}},
+        React.createElement("div",{style:{fontSize:26,fontWeight:800,marginBottom:8}},"Trouvez un voisin de confiance 🤝"),
+        React.createElement("div",{style:{fontSize:14,opacity:.85,marginBottom:"1.3rem"}},"Services entre voisins · Côte d'Azur"),
+        React.createElement("div",{style:{display:"flex",gap:8,maxWidth:560,margin:"0 auto",flexWrap:"wrap",justifyContent:"center"}},
+          React.createElement("input",{style:{...si(),flex:1,minWidth:180,background:"rgba(255,255,255,.95)"},placeholder:"Rechercher un service...",value:searchQ,onChange:e=>setSearchQ(e.target.value),onKeyDown:e=>e.key==="Enter"&&go("demandes")}),
+          React.createElement("button",{style:{...sb("g"),background:"#fff",color:DK,fontWeight:800},onClick:()=>go("demandes")},"Rechercher"),
+          React.createElement("button",{style:{...sb("g"),background:"rgba(255,255,255,.2)",border:"1px solid rgba(255,255,255,.4)"},onClick:getLocation,disabled:locLoading},locLoading?"⏳":"📍 Autour de moi")
+        )
+      )
+    ),
+    React.createElement("div",{style:{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginBottom:16}},
+      React.createElement("button",{style:{...sb("o"),display:"flex",alignItems:"center",gap:6},onClick:()=>showT("📱 Application iOS bientôt disponible !","#3b82f6")},"🍎 App Store"),
+      React.createElement("a",{href:"https://example.com/voizina.apk",download:"voizina.apk",style:{...sb("o"),display:"flex",alignItems:"center",gap:6,textDecoration:"none"}},"▶️ Télécharger l'APK"),
+      React.createElement("button",{style:{...sb("o"),display:"flex",alignItems:"center",gap:6,borderColor:"#7c3aed",color:"#7c3aed"},onClick:async()=>{
+        const data=JSON.stringify(loadShared()||shared);
+        try{await navigator.clipboard.writeText(data);showT("📋 Données copiées ! Collez-les dans l'admin (Configuration → Importer).","#7c3aed");}
+        catch(e){
+          const ta=document.createElement("textarea");ta.value=data;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();
+          try{document.execCommand("copy");showT("📋 Données copiées ! Collez-les dans l'admin.","#7c3aed");}catch(e2){showT("Erreur de copie","#ef4444");}
+          document.body.removeChild(ta);
+        }
+      }},"📤 Exporter pour l'admin")
+    ),
+    React.createElement("div",{style:{fontWeight:700,color:DK,fontSize:15,marginBottom:10}},"Catégories"),
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(85px,1fr))",gap:8,marginBottom:20}},
+      CATS.map(c=>React.createElement("div",{key:c.id,onClick:()=>{setCatF(c.id);go("demandes");},style:{background:"#fff",border:`1.5px solid ${BD}`,borderRadius:12,padding:"10px 6px",textAlign:"center",cursor:"pointer"}},
+        React.createElement("div",{style:{fontSize:22}},c.ic),
+        React.createElement("div",{style:{fontSize:10,color:"#374151",marginTop:3,fontWeight:600}},c.l)
+      ))
+    ),
+    React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}},
+      React.createElement("div",{style:{fontWeight:700,color:DK,fontSize:15}},"Dernières demandes"),
+      React.createElement("button",{style:{...sb("o"),padding:"5px 10px",fontSize:11},onClick:()=>go("demandes")},"Voir tout →")
+    ),
+    filtered.length===0
+      ?React.createElement("div",{style:{...sc(),textAlign:"center",padding:"2rem",color:"#9ca3af"}},"Aucune demande pour le moment. Soyez le premier à publier !")
+      :filtered.slice(0,4).map(d=>React.createElement(DC,{key:d.id,d,userLoc,onView:viewDetail,onContact:contacter,onReserve:reserver})),
+    React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",margin:"16px 0 10px"}},
+      React.createElement("div",{style:{fontWeight:700,color:DK,fontSize:15}},"Prestataires vérifiés ⭐"),
+      React.createElement("button",{style:{...sb("o"),padding:"5px 10px",fontSize:11},onClick:()=>go("prestataires")},"Voir tout →")
+    ),
+    activeMembers.filter(p=>p.role==="pro"&&p.id_statut==="approuvé").length===0
+      ?React.createElement("div",{style:{...sc(),textAlign:"center",padding:"1.5rem",color:"#9ca3af"}},"Aucun prestataire vérifié pour le moment.")
+      :activeMembers.filter(p=>p.role==="pro"&&p.id_statut==="approuvé").slice(0,3).map(p=>React.createElement(PC,{key:p.id,p,onContact:contacter}))
+  );
+
+  // ── PAGE DEMANDES ──
+  const PAGE_DEMANDES=React.createElement(React.Fragment,null,
+    React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}},
+      React.createElement("div",{style:{fontWeight:700,color:DK,fontSize:15}},"Demandes ("+filtered.length+")"),
+      React.createElement("button",{style:sb("g"),onClick:()=>needAuth(()=>setModal("nd"),"particulier")},"+ Publier une annonce")
+    ),
+    React.createElement("div",{style:{...sc(),padding:"1rem",marginBottom:12}},
+      React.createElement("div",{style:{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap"}},
+        React.createElement("input",{style:{...si(),flex:1,minWidth:160},placeholder:"Rechercher...",value:searchQ,onChange:e=>setSearchQ(e.target.value)}),
+        React.createElement("button",{style:{...sb(userLoc?"g":"o"),padding:"7px 12px",fontSize:12},onClick:getLocation,disabled:locLoading},locLoading?"⏳":(userLoc?"📍 Position activée":"📍 Autour de moi"))
+      ),
+      React.createElement("div",{style:{display:"flex",gap:5,flexWrap:"wrap"}},
+        React.createElement("span",{style:chp(!catF),onClick:()=>setCatF(null)},"Toutes"),
+        CATS.map(c=>React.createElement("span",{key:c.id,style:chp(catF===c.id),onClick:()=>setCatF(catF===c.id?null:c.id)},c.ic+" "+c.l))
+      )
+    ),
+    filtered.length===0
+      ?React.createElement("div",{style:{...sc(),textAlign:"center",padding:"3rem",color:"#9ca3af"}},"😕 Aucune demande trouvée. Soyez le premier à publier une annonce !")
+      :filtered.map(d=>React.createElement(DC,{key:d.id,d,userLoc,onView:viewDetail,onContact:contacter,onReserve:reserver}))
+  );
+
+  // ── PAGE DÉTAIL ──
+  const PAGE_DETAIL=selD&&React.createElement(React.Fragment,null,
+    React.createElement("button",{style:{...sb("o"),marginBottom:12},onClick:()=>go("demandes")},"← Retour"),
+    React.createElement("div",{style:sc()},
+      React.createElement("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:12}},
+        React.createElement("div",null,
+          React.createElement("div",{style:{fontSize:11,color:G,fontWeight:700,marginBottom:4}},(CATS.find(c=>c.id===selD.cat)?.ic||"✨")+" "+(CATS.find(c=>c.id===selD.cat)?.l||"Autre")),
+          React.createElement("div",{style:{fontSize:20,fontWeight:800}},selD.titre),
+          React.createElement("div",{style:{fontSize:12,color:"#6b7280",display:"flex",gap:8,flexWrap:"wrap"}},
+            React.createElement("span",null,"📍 "+selD.ville),
+            React.createElement("span",null,selD.date),
+            selD.statut==="en cours"&&React.createElement("span",{style:bdg("#f59e0b")},"⏳ Réservée")
+          )
+        ),
+        React.createElement("div",{style:{textAlign:"right"}},
+          React.createElement("div",{style:{fontSize:26,fontWeight:800,color:G}},selD.prix>0?selD.prix+"€":"Sur devis"),
+          React.createElement("span",{style:bdg(URG_C[selD.urg]||"#6b7280")},selD.urg)
+        )
+      ),
+      selD.cat==="demenagement"&&selD.dem&&React.createElement("div",{style:{background:"#f0f9ff",borderRadius:12,padding:"1rem",marginBottom:12,border:"1px solid #bae6fd"}},
+        React.createElement("div",{style:{fontSize:13,fontWeight:700,color:"#0369a1",marginBottom:8}},"🚛 Détails du déménagement"),
+        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}},
+          [["📍 Départ",selD.dem.dep],["🏁 Arrivée",selD.dem.arr],["📏 Distance",selD.dem.dist+"km"],["⏱️ Durée",selD.dem.duree+"h"],["📦 Volume",selD.dem.vol],["👥 Aide",selD.dem.aide?selD.dem.nb+" aidant(s)":"Chauffeur seul"]].map(([l,v])=>
+            React.createElement("div",{key:l,style:{background:"#fff",borderRadius:8,padding:"8px",textAlign:"center"}},
+              React.createElement("div",{style:{fontSize:10,color:"#6b7280"}},l),
+              React.createElement("div",{style:{fontSize:12,fontWeight:700,color:"#0369a1"}},v)
+            )
+          )
+        )
+      ),
+      React.createElement("div",{style:{background:LT,borderRadius:10,padding:"1rem",marginBottom:12,fontSize:13,lineHeight:1.7}},selD.desc),
+      React.createElement("div",{style:{display:"flex",alignItems:"center",gap:10,padding:"12px",background:"#f9fafb",borderRadius:10,marginBottom:12}},
+        React.createElement("div",{style:av(40)},selD.av||"?"),
+        React.createElement("div",{style:{fontSize:14,fontWeight:700}},selD.auteur)
+      ),
+      selD.prix>0&&React.createElement("div",{style:{background:"#ecfdf5",border:"1px solid #a7f3d0",borderRadius:9,padding:"9px 13px",fontSize:12,color:"#065f46",marginBottom:12}},
+        "💡 Commission "+(params.commission||18)+"% : "+(selD.prix*(params.commission||18)/100).toFixed(2)+"€ · Prestataire reçoit "+(selD.prix*(1-(params.commission||18)/100)).toFixed(2)+"€"
+      ),
+      React.createElement("div",{style:{display:"flex",gap:8,flexWrap:"wrap"}},
+        React.createElement("button",{style:sb("g"),onClick:()=>contacter(selD.auteur,selD.av)},"💬 Contacter"),
+        selD.statut==="active"&&React.createElement("button",{style:{...sb("g"),background:"#7c3aed"},onClick:()=>reserver(selD)},"📅 Réserver ce service"),
+        React.createElement("button",{style:{background:"transparent",border:`1px solid ${BD}`,borderRadius:8,padding:"7px 12px",cursor:"pointer",fontSize:12,color:"#ef4444"},onClick:()=>showT("Signalement envoyé","#f97316")},"⚠️ Signaler")
+      )
+    )
+  );
+
+  // ── PAGE PRESTATAIRES ──
+  const PAGE_PRESTA=React.createElement(React.Fragment,null,
+    React.createElement("div",{style:{fontWeight:700,color:DK,fontSize:15,marginBottom:12}},"Prestataires Côte d'Azur"),
+    React.createElement("div",{style:{...sc(),padding:"1rem",marginBottom:12}},
+      React.createElement("div",{style:{display:"flex",gap:5,flexWrap:"wrap"}},
+        React.createElement("span",{style:chp(!catF),onClick:()=>setCatF(null)},"Tous"),
+        CATS.map(c=>React.createElement("span",{key:c.id,style:chp(catF===c.id),onClick:()=>setCatF(catF===c.id?null:c.id)},c.ic+" "+c.l))
+      )
+    ),
+    React.createElement("div",{style:{fontWeight:700,color:"#7c3aed",fontSize:13,marginBottom:8}},"🔧 Services proposés ("+filteredServices.length+")"),
+    filteredServices.length===0
+      ?React.createElement("div",{style:{...sc(),textAlign:"center",padding:"1.5rem",color:"#9ca3af",fontSize:12}},"Aucun service publié pour le moment.")
+      :filteredServices.map(s=>React.createElement(ServiceCard,{key:s.id,s,onContact:contacter})),
+    React.createElement("div",{style:{fontWeight:700,color:DK,fontSize:13,margin:"16px 0 8px"}},"👥 Profils prestataires"),
+    activeMembers.filter(p=>p.role==="pro").length===0
+      ?React.createElement("div",{style:{...sc(),textAlign:"center",padding:"2rem",color:"#9ca3af"}},"Aucun prestataire inscrit pour le moment.")
+      :activeMembers.filter(p=>p.role==="pro").map(p=>React.createElement(PC,{key:p.id,p,onContact:contacter}))
+  );
+
+  // ── PAGE MESSAGERIE ──
+  let PAGE_MSG=null;
+  if(user){
+    const conv=myConvos.find(c=>c.id===activeC)||myConvos[0]||null;
+    PAGE_MSG=React.createElement("div",{style:{display:"grid",gridTemplateColumns:"240px 1fr",gap:12,height:520}},
+      React.createElement("div",{style:{...sc({marginBottom:0}),padding:0,overflowY:"auto"}},
+        React.createElement("div",{style:{padding:"12px 14px",borderBottom:`1px solid ${LT}`,fontWeight:700,color:DK,fontSize:13}},"Conversations"),
+        myConvos.length===0
+          ?React.createElement("div",{style:{padding:"2rem",textAlign:"center",color:"#9ca3af",fontSize:12}},"Aucune conversation. Contactez un prestataire ou un client depuis une annonce.")
+          :myConvos.map(c=>{
+            const unread=c.msgs.filter(m=>m.from!==user.nom&&!m.lu).length;
+            return React.createElement("div",{key:c.id,onClick:()=>openConv(c.id),style:{padding:"12px 14px",borderBottom:"1px solid #f9fafb",cursor:"pointer",background:(conv&&conv.id===c.id)?LT:"#fff",display:"flex",gap:8,alignItems:"center"}},
+              React.createElement("div",{style:av(32)},otherAv(c)),
+              React.createElement("div",{style:{flex:1,minWidth:0}},
+                React.createElement("div",{style:{fontSize:13,fontWeight:unread?700:500}},otherName(c)),
+                React.createElement("div",{style:{fontSize:11,color:"#9ca3af",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},c.msgs[c.msgs.length-1]?.txt||"Nouvelle conversation")
+              ),
+              unread>0&&React.createElement("span",{style:{background:G,color:"#fff",borderRadius:"50%",fontSize:9,width:15,height:15,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700}},unread)
+            );
+          })
+      ),
+      React.createElement("div",{style:{...sc({marginBottom:0}),padding:0,display:"flex",flexDirection:"column"}},
+        conv?React.createElement(React.Fragment,null,
+          React.createElement("div",{style:{padding:"12px 14px",borderBottom:`1px solid ${LT}`,display:"flex",alignItems:"center",gap:10}},
+            React.createElement("div",{style:av(32)},otherAv(conv)),
+            React.createElement("div",{style:{fontWeight:700,color:DK,flex:1}},otherName(conv))
+          ),
+          React.createElement("div",{style:{flex:1,overflowY:"auto",padding:"1rem",display:"flex",flexDirection:"column",gap:8}},
+            conv.msgs.length===0
+              ?React.createElement("div",{style:{textAlign:"center",color:"#9ca3af",fontSize:12,marginTop:"2rem"}},"Aucun message. Démarrez la conversation !")
+              :conv.msgs.map((m,i)=>React.createElement("div",{key:i,style:{display:"flex",justifyContent:m.from===user.nom?"flex-end":"flex-start",gap:6,alignItems:"flex-end"}},
+                m.from!==user.nom&&React.createElement("div",{style:av(24)},otherAv(conv)),
+                React.createElement("div",{style:{background:m.from===user.nom?G:LT,color:m.from===user.nom?"#fff":"#111",borderRadius:12,padding:"9px 13px",maxWidth:"72%",fontSize:13,lineHeight:1.5}},
+                  m.txt,
+                  React.createElement("div",{style:{fontSize:9,opacity:.7,marginTop:3,textAlign:"right"}},m.time)
+                )
+              ))
+          ),
+          React.createElement("div",{style:{borderTop:`1px solid ${BD}`,padding:"10px 12px",display:"flex",gap:8}},
+            React.createElement("input",{style:{...si(),flex:1},placeholder:"Votre message...",value:msgInp,onChange:e=>setMsgInp(e.target.value),onKeyDown:e=>e.key==="Enter"&&sendMsg()}),
+            React.createElement("button",{style:sb("g"),onClick:sendMsg},"Envoyer")
+          )
+        ):React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"center",height:"100%",color:"#9ca3af",fontSize:13}},"Sélectionnez une conversation")
+      )
+    );
+  }
+
+  // ── PAGE PROFIL ──
+  const PAGE_PROFIL=user&&React.createElement(React.Fragment,null,
+    React.createElement("div",{style:sc()},
+      React.createElement("div",{style:{display:"flex",gap:12,alignItems:"center",marginBottom:"1.2rem"}},
+        React.createElement("div",{style:av(56)},user.av),
+        React.createElement("div",{style:{flex:1}},
+          React.createElement("div",{style:{fontSize:18,fontWeight:800}},user.nom),
+          React.createElement("div",{style:{fontSize:12,color:"#6b7280"}},"📍 "+(user.ville||"—")+" · "+(user.role==="pro"?"Prestataire":"Client")),
+          React.createElement("span",{style:bdg(user.id_statut==="approuvé"?G:user.id_statut==="en attente"?"#f59e0b":user.id_statut==="refusé"?"#ef4444":"#6b7280")},"🪪 KYC : "+(user.id_statut||"non soumis"))
+        )
+      )
+    ),
+    React.createElement(KycUpload,{user:user,onSubmit:docs=>{
+      const updated={...user,id_statut:"en attente",docs};
+      setUser(updated);
+      updateShared({members:members.map(m=>m.id===user.id?updated:m)});
+      showT("📄 Documents soumis ! Vérification sous 24h par l'équipe Voizina.");
+    }})
+  );
+
+  // ── MODAL AUTH ──
+  const MODAL_AUTH=modal==="auth"&&React.createElement(OV,{onClose:()=>setModal(null)},
+    React.createElement("div",{style:{textAlign:"center",marginBottom:14}},
+      React.createElement("span",{style:bdg(authRole==="pro"?"#7c3aed":G,authRole==="pro"?"#ede9fe":"#d1fae5")},authRole==="pro"?"🔧 Espace Prestataire":"👤 Espace Client")
+    ),
+    React.createElement("div",{style:{display:"flex",marginBottom:"1.5rem",borderBottom:`2px solid ${BD}`}},
+      [["login","Connexion"],["register","Inscription"]].map(([m,l])=>
+        React.createElement("button",{key:m,style:{flex:1,background:"transparent",border:"none",borderBottom:authMode===m?`3px solid ${G}`:"3px solid transparent",color:authMode===m?G:"#6b7280",padding:"10px",fontWeight:authMode===m?700:400,cursor:"pointer",fontSize:14},onClick:()=>setAuthMode(m)},l)
+      )
+    ),
+    authMode==="login"
+      ?React.createElement(React.Fragment,null,
+        React.createElement("div",{style:{marginBottom:10}},L("Email"),React.createElement("input",{style:si(),type:"email",placeholder:"votre@email.fr",value:log.e,onChange:e=>setLog(prev=>({...prev,e:e.target.value}))})),
+        React.createElement("div",{style:{marginBottom:12}},L("Mot de passe"),React.createElement("input",{style:si(),type:"password",placeholder:"••••••••",value:log.p,onChange:e=>setLog(prev=>({...prev,p:e.target.value})),onKeyDown:e=>e.key==="Enter"&&doLogin()})),
+        React.createElement("div",{style:{background:LT,borderRadius:9,padding:"9px 12px",fontSize:12,color:"#065f46",marginBottom:12}},"💡 Démo : n'importe quel email + mot de passe"),
+        React.createElement("button",{style:{...sb("g"),width:"100%",padding:"12px",fontSize:15},onClick:doLogin},"Se connecter")
+      )
+      :React.createElement(React.Fragment,null,
+        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+          React.createElement("div",null,L("Nom *"),React.createElement("input",{style:si(),placeholder:"Jean Dupont",value:reg.nom,onChange:e=>setReg(prev=>({...prev,nom:e.target.value}))})),
+          React.createElement("div",null,L("Ville *"),React.createElement("select",{style:si(),value:reg.ville,onChange:e=>setReg(prev=>({...prev,ville:e.target.value}))},VILLES.map(v=>React.createElement("option",{key:v},v))))
+        ),
+        React.createElement("div",{style:{marginBottom:10}},L("Email *"),React.createElement("input",{style:si(),type:"email",placeholder:"votre@email.fr",value:reg.email,onChange:e=>setReg(prev=>({...prev,email:e.target.value}))})),
+        React.createElement("div",{style:{marginBottom:12}},L("Mot de passe *"),React.createElement("input",{style:si(),type:"password",placeholder:"Minimum 8 caractères",value:reg.password,onChange:e=>setReg(prev=>({...prev,password:e.target.value}))})),
+        authRole==="pro"&&React.createElement("div",{style:{background:"#fef3c7",border:"1px solid #fde68a",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#92400e",marginBottom:12}},"⚠️ En tant que prestataire, vous devrez soumettre une pièce d'identité (KYC) pour être vérifié."),
+        React.createElement("button",{style:{...sb("g"),width:"100%",padding:"12px",fontSize:15},onClick:doReg},"Créer mon compte →")
+      )
+  );
+
+  // ── MODAL NOUVELLE DEMANDE ──
+  const MODAL_ND=modal==="nd"&&React.createElement(OV,{onClose:()=>setModal(null)},
+    React.createElement("div",{style:{fontSize:18,fontWeight:800,color:DK,marginBottom:"1.2rem"}},"📝 Déposer une annonce de besoin"),
+    React.createElement("div",{style:{background:LT,borderRadius:9,padding:"9px 12px",fontSize:12,color:"#065f46",marginBottom:14}},"Exemples : « J'ai besoin d'un informaticien pour réparer mon PC » · « Besoin d'aide pour vider mon garage »"),
+    React.createElement("div",{style:{marginBottom:10}},L("Titre de l'annonce *"),React.createElement("input",{style:si(),placeholder:"Ex: Besoin d'aide pour vider mon garage",value:nd.titre,onChange:e=>setNd(prev=>({...prev,titre:e.target.value}))})),
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+      React.createElement("div",null,L("Catégorie *"),React.createElement("select",{style:si(),value:nd.cat,onChange:e=>setNd(prev=>({...prev,cat:e.target.value,prix:""}))},
+        React.createElement("option",{value:""},"-- Choisir --"),
+        CATS.map(c=>React.createElement("option",{key:c.id,value:c.id},c.ic+" "+c.l))
+      )),
+      React.createElement("div",null,L("Ville *"),React.createElement("select",{style:si(),value:nd.ville,onChange:e=>setNd(prev=>({...prev,ville:e.target.value}))},VILLES.map(v=>React.createElement("option",{key:v},v))))
+    ),
+    nd.cat==="demenagement"
+      ?React.createElement("div",{style:{marginBottom:10}},React.createElement(DemCalc,{onResult:r=>{setDemCalc(r);setNd(prev=>({...prev,prix:r.prix}));}}))
+      :React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+        React.createElement("div",null,L("Budget (€) — optionnel"),React.createElement("input",{style:si(),type:"number",placeholder:"Ex: 50",value:nd.prix,onChange:e=>setNd(prev=>({...prev,prix:e.target.value}))})),
+        React.createElement("div",null,L("Urgence"),React.createElement("select",{style:si(),value:nd.urg,onChange:e=>setNd(prev=>({...prev,urg:e.target.value}))},
+          ["Aujourd'hui","Cette semaine","Ce week-end","Sans urgence"].map(u=>React.createElement("option",{key:u},u))
+        ))
+      ),
+    React.createElement("div",{style:{marginBottom:10}},L("Description détaillée *"),React.createElement("textarea",{style:{...si(),resize:"vertical",minHeight:90},placeholder:"Décrivez votre besoin en détail : type de problème, contraintes, disponibilités...",value:nd.desc,onChange:e=>setNd(prev=>({...prev,desc:e.target.value}))})),
+    nd.prix>0&&nd.cat!=="demenagement"&&React.createElement("div",{style:{background:"#ecfdf5",border:"1px solid #a7f3d0",borderRadius:9,padding:"9px 13px",fontSize:12,color:"#065f46",marginBottom:10}},
+      "💰 Commission "+(params.commission||18)+"% : "+(parseFloat(nd.prix)*(params.commission||18)/100).toFixed(2)+"€ · Le prestataire recevra "+(parseFloat(nd.prix)*(1-(params.commission||18)/100)).toFixed(2)+"€"
+    ),
+    React.createElement("div",{style:{display:"flex",gap:8,justifyContent:"flex-end",marginTop:12}},
+      React.createElement("button",{style:sb("o"),onClick:()=>setModal(null)},"Annuler"),
+      React.createElement("button",{style:sb("g"),onClick:publishD},"Publier l'annonce →")
+    )
+  );
+
+  // ── MODAL NOUVEAU SERVICE (PRESTATAIRE) ──
+  const MODAL_NS=modal==="ns"&&React.createElement(OV,{onClose:()=>setModal(null)},
+    React.createElement("div",{style:{fontSize:18,fontWeight:800,color:DK,marginBottom:"1.2rem"}},"🔧 Publier mon service"),
+    React.createElement("div",{style:{background:"#ede9fe",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#5b21b6",marginBottom:14}},"Exemple : « Réparation informatique à domicile » · « Cours de soutien scolaire »"),
+    React.createElement("div",{style:{marginBottom:10}},L("Titre du service *"),React.createElement("input",{style:si(),placeholder:"Ex: Réparation informatique à domicile",value:ns.titre,onChange:e=>setNs(prev=>({...prev,titre:e.target.value}))})),
+    React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}},
+      React.createElement("div",null,L("Catégorie *"),React.createElement("select",{style:si(),value:ns.cat,onChange:e=>setNs(prev=>({...prev,cat:e.target.value}))},
+        React.createElement("option",{value:""},"-- Choisir --"),
+        CATS.map(c=>React.createElement("option",{key:c.id,value:c.id},c.ic+" "+c.l))
+      )),
+      React.createElement("div",null,L("Ville *"),React.createElement("select",{style:si(),value:ns.ville,onChange:e=>setNs(prev=>({...prev,ville:e.target.value}))},VILLES.map(v=>React.createElement("option",{key:v},v))))
+    ),
+    React.createElement("div",{style:{marginBottom:10}},L("Tarif (€/h) — optionnel"),React.createElement("input",{style:si(),type:"number",placeholder:"Ex: 25",value:ns.tarif,onChange:e=>setNs(prev=>({...prev,tarif:e.target.value}))})),
+    React.createElement("div",{style:{marginBottom:10}},L("Description *"),React.createElement("textarea",{style:{...si(),resize:"vertical",minHeight:90},placeholder:"Décrivez votre service, votre expérience, vos disponibilités...",value:ns.desc,onChange:e=>setNs(prev=>({...prev,desc:e.target.value}))})),
+    React.createElement("div",{style:{display:"flex",gap:8,justifyContent:"flex-end",marginTop:12}},
+      React.createElement("button",{style:sb("o"),onClick:()=>setModal(null)},"Annuler"),
+      React.createElement("button",{style:{...sb("g"),background:"#7c3aed"},onClick:publishS},"Publier le service →")
+    )
+  );
+
+  let PAGE=PAGE_ACCUEIL;
+  if(pg==="demandes")PAGE=PAGE_DEMANDES;
+  else if(pg==="detail")PAGE=PAGE_DETAIL;
+  else if(pg==="prestataires")PAGE=PAGE_PRESTA;
+  else if(pg==="messagerie")PAGE=PAGE_MSG;
+  else if(pg==="profil")PAGE=PAGE_PROFIL;
+
+  return React.createElement("div",{style:{fontFamily:"system-ui,sans-serif",minHeight:"100vh",background:LT}},
+    React.createElement(Toast,{t:toast}),
+    HDR,
+    React.createElement("div",{style:{maxWidth:1400,margin:"0 auto",padding:"1.2rem 1.5rem"}},PAGE),
+    React.createElement("div",{style:{background:"#0f172a",color:"#94a3b8",padding:"2rem 1rem",marginTop:20,fontSize:12,textAlign:"center"}},
+      React.createElement("div",{style:{fontSize:16,fontWeight:800,color:"#34d399",marginBottom:6}},"🏖️ Voizina"),
+      React.createElement("div",null,"Services entre voisins · Côte d'Azur"),
+      React.createElement("div",{style:{marginTop:10,borderTop:"1px solid rgba(255,255,255,.1)",paddingTop:10,fontSize:11}},"© 2026 Voizina Côte d'Azur · Commission "+(params.commission||18)+"%")
+    ),
+    MODAL_AUTH,
+    MODAL_ND,
+    MODAL_NS
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+</script>
+</body>
+</html>
